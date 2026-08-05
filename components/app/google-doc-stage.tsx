@@ -48,7 +48,13 @@ function FieldLine({
           <Caret visible />
         </span>
       ) : typed ? (
-        <span className={cn('jobby-gdoc-value', isConfirming && 'is-unconfirmed')}>
+        <span
+          className={cn(
+            'jobby-gdoc-value',
+            isConfirming && 'is-unconfirmed',
+            isConfirming && field.unsure && 'is-unsure'
+          )}
+        >
           {typed}
           <Caret visible={focused && typed === target} />
         </span>
@@ -60,7 +66,11 @@ function FieldLine({
           <Caret visible={focused} />
         </span>
       )}
-      {isConfirming && <span className="jobby-gdoc-chip">confirming…</span>}
+      {isConfirming && (
+        <span className={cn('jobby-gdoc-chip', field.unsure && 'is-unsure')}>
+          {field.unsure ? 'did I hear that right?' : 'confirming…'}
+        </span>
+      )}
     </p>
   );
 }

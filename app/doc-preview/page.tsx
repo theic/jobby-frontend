@@ -83,8 +83,12 @@ const SCRIPT: Frame[] = [
     apply: (s) => ({
       ...s,
       draft: '',
-      fields: set(s.fields, 'name', { pendingValue: 'Sara Chen', status: 'confirming' }),
-      currentPrompt: "I've got Sara Chen — did I get that right?",
+      fields: set(s.fields, 'name', {
+        pendingValue: 'Sara Chen',
+        status: 'confirming',
+        unsure: true,
+      }),
+      currentPrompt: "Sorry, I'm not sure I caught that — did you say Sara Chen?",
       speaking: true,
     }),
   },

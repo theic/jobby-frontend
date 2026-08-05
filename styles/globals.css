@@ -937,3 +937,17 @@
     flex: none;
   }
 }
+
+@layer components {
+  /* A value the agent suspects it misheard: written in, but visibly queried. */
+  .jobby-gdoc-value.is-unsure {
+    background: #fce8e6;
+    box-shadow: 0 0 0 2px #fce8e6;
+    text-decoration: underline wavy #d93025 1px;
+    text-underline-offset: 3px;
+  }
+  .jobby-gdoc-chip.is-unsure {
+    color: #c5221f;
+    background: #fce8e6;
+  }
+}

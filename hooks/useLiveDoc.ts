@@ -16,6 +16,8 @@ export interface DocField {
   /** Value read back to the candidate, awaiting a yes/no. */
   pendingValue: string;
   status: FieldStatus;
+  /** The agent suspects this value was mistranscribed. */
+  unsure?: boolean;
 }
 
 export interface LiveDocState {
