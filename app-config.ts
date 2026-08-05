@@ -28,14 +28,14 @@ export interface AppConfig {
   // agent dispatch configuration
   agentName?: string;
 
-  // LiveKit Cloud Sandbox configuration
+  // Cloud Sandbox configuration
   sandboxId?: string;
 }
 
 export const APP_CONFIG_DEFAULTS: AppConfig = {
-  companyName: 'LiveKit',
-  pageTitle: 'LiveKit Voice Agent',
-  pageDescription: 'A voice agent built with LiveKit',
+  companyName: 'Acme Pay',
+  pageTitle: 'Acme Pay · Recruiter Screen',
+  pageDescription: 'Voice screening call for the Senior Backend Engineer role at Acme Pay.',
 
   supportsChatInput: true,
   supportsVideoInput: true,
@@ -67,6 +67,5 @@ export const APP_CONFIG_DEFAULTS: AppConfig = {
   // agent dispatch configuration
   agentName: process.env.AGENT_NAME ?? undefined,
 
-  // LiveKit Cloud Sandbox configuration
   sandboxId: undefined,
 };

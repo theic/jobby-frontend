@@ -122,3 +122,818 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+  @keyframes jobby-glow-pulse {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 0 rgba(99, 102, 241, 0),
+        0 0 18px 2px rgba(99, 102, 241, 0.25),
+        inset 0 0 0 1px rgba(129, 140, 248, 0.35);
+    }
+    50% {
+      box-shadow:
+        0 0 0 6px rgba(99, 102, 241, 0),
+        0 0 32px 6px rgba(99, 102, 241, 0.55),
+        inset 0 0 0 1px rgba(129, 140, 248, 0.7);
+    }
+  }
+  .animate-jobby-glow {
+    animation: jobby-glow-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@layer utilities {
+  /* The insert wrapper itself is intentionally layout-neutral: no padding, no
+     background, no border-radius. Each newly typed character animates its own
+     color independently so the wrapper adds no width/height when it later
+     gets stripped. */
+  .suggestion-insert {
+    /* nothing */
+  }
+
+  /* Per-character flash: start bright green, ease out to the inherited color
+     over 2 seconds, then hold the inherited color (forwards). */
+  @keyframes char-flash-fade {
+    0% {
+      color: rgb(74, 222, 128);
+    }
+    100% {
+      color: inherit;
+    }
+  }
+  .char-flash {
+    animation: char-flash-fade 2s ease-out forwards;
+  }
+
+  /* (Legacy per-insert caret retired — see .jobby-caret above.) */
+
+  /* Deleted text. By default the strikethrough/red is invisible — backspace
+     animation alone communicates the removal. */
+  .suggestion-remove {
+    display: none;
+  }
+
+  /* During a "select then delete" step we make the about-to-be-deleted chunk
+     visible with a translucent blue selection background, no strikethrough. */
+  .jobby-editor.is-selecting .suggestion-remove {
+    display: inline;
+    background: rgba(59, 130, 246, 0.32);
+    border-radius: 2px;
+    padding: 0 1px;
+    color: inherit;
+  }
+
+  .suggestion-update {
+    background: rgba(99, 102, 241, 0.14);
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+
+  /* Mac-style zoom: pure CSS transform, does not affect layout. The JS hook
+     sets --zoom-x / --zoom-y to the pixel center of the latest edit within
+     this stage's coordinate space. */
+  .jobby-zoom-stage {
+    position: relative;
+    transform: scale(1);
+    transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%);
+    transition:
+      transform 1600ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform-origin 1600ms cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform;
+  }
+  .jobby-zoom-stage.is-zooming {
+    /* The user asked for a much bigger zoom while typing — feels like
+       leaning forward to read what just got written. */
+    transform: scale(1.6);
+    transition:
+      transform 800ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform-origin 800ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@layer utilities {
+  .jobby-live-html-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: auto;
+    background: #0f172a;
+    color: white;
+    scrollbar-width: none;
+  }
+  .jobby-live-html-stage::-webkit-scrollbar {
+    display: none;
+  }
+  .jobby-live-html-stage,
+  .jobby-live-html-stage * {
+    box-sizing: border-box;
+  }
+  .jobby-live-html-stage > * {
+    min-height: 100%;
+  }
+  .jobby-live-html-stage img,
+  .jobby-live-html-stage video {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* --- Stage backdrop ------------------------------------------------------
+     Subtle, slowly-shifting gradient that gives the paper somewhere to rest.
+     The animation is slow enough to feel like ambient room light, not motion.
+  */
+  @keyframes jobby-backdrop-shift {
+    0% {
+      background-position: 0% 50%;
+    }
+    50% {
+      background-position: 100% 50%;
+    }
+    100% {
+      background-position: 0% 50%;
+    }
+  }
+  .jobby-backdrop {
+    background:
+      radial-gradient(60% 50% at 20% 10%, rgba(99, 102, 241, 0.22), transparent 60%),
+      radial-gradient(50% 50% at 85% 15%, rgba(56, 189, 248, 0.18), transparent 60%),
+      radial-gradient(70% 60% at 50% 100%, rgba(168, 85, 247, 0.2), transparent 70%),
+      linear-gradient(180deg, oklch(0.16 0.02 270) 0%, oklch(0.1 0.02 270) 100%);
+    background-size: 200% 200%;
+    animation: jobby-backdrop-shift 22s ease-in-out infinite;
+  }
+
+  /* --- Full-screen document ------------------------------------------------
+     The whole viewport IS the document. Text is centered horizontally with a
+     readable max-width and starts at roughly the upper-third of the viewport
+     so the first written words feel like the focal point of the screen. */
+  .jobby-doc-wrap {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    /* The dock fixes at the bottom with ~13rem of height; leave headroom. */
+    padding-bottom: 13rem;
+    /* Hide the scrollbar — we're driving scroll via the zoom hook. */
+    scrollbar-width: none;
+  }
+  .jobby-doc-wrap::-webkit-scrollbar {
+    display: none;
+  }
+
+  .jobby-doc-inner {
+    /* Horizontally centered writing column. Stretches to a comfortable
+       reading width on bigger screens. */
+    position: relative; /* caret anchors here */
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 0 2rem;
+    /* Initial vertical offset — empty doc sits ~30% down the viewport. */
+    padding-top: max(18vh, 96px);
+    /* Slight headline tightening for the printed-page feel. */
+    text-rendering: optimizeLegibility;
+  }
+
+  /* All document text — light foreground on dark stage. */
+  .jobby-doc-text,
+  .jobby-doc-text h1,
+  .jobby-doc-text h2,
+  .jobby-doc-text h3,
+  .jobby-doc-text p,
+  .jobby-doc-text strong,
+  .jobby-doc-text li {
+    color: oklch(0.96 0 0);
+  }
+  .jobby-doc-text .jobby-h1 {
+    /* Slightly thinner, more presence on dark. */
+    color: oklch(0.98 0 0);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding-bottom: 0.4em;
+    letter-spacing: -0.02em;
+  }
+  .jobby-doc-text .jobby-h2 {
+    color: oklch(0.96 0 0);
+    letter-spacing: -0.01em;
+  }
+  /* Slightly dimmed body so headings pop. */
+  .jobby-doc-text p,
+  .jobby-doc-text li {
+    color: oklch(0.88 0 0);
+    line-height: 1.6;
+  }
+  .jobby-doc-text strong {
+    color: oklch(0.98 0 0);
+  }
+  .jobby-doc-text.is-finished .jobby-h1 {
+    color: oklch(0.92 0.13 145);
+  }
+
+  /* --- Always-on text caret ------------------------------------------------
+     A thin vertical bar parked at the end of the visible content. Its
+     position is updated imperatively by the editor effect; CSS handles the
+     blink, no JS interval. */
+  @keyframes jobby-caret-blink {
+    0%,
+    49% {
+      opacity: 1;
+    }
+    50%,
+    100% {
+      opacity: 0;
+    }
+  }
+  .jobby-caret {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    width: 2px;
+    height: 1em;
+    background: oklch(0.92 0 0);
+    border-radius: 1px;
+    pointer-events: none;
+    transform: translateX(2px);
+    animation: jobby-caret-blink 1s step-end infinite;
+    transition:
+      left 90ms ease-out,
+      top 120ms ease-out,
+      height 120ms ease-out;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+  }
+  /* When we don't yet have a valid anchor position, parked off-screen via
+     inline `left: -9999px` and the animation can't bring it back. */
+
+  /* --- Liquid-glass dock --------------------------------------------------- */
+  .jobby-dock {
+    position: relative;
+    border-radius: 24px;
+    /* Outer halo — color follows agent state via modifier classes. */
+    box-shadow:
+      0 30px 60px -20px rgba(0, 0, 0, 0.6),
+      0 2px 4px rgba(0, 0, 0, 0.25),
+      0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition: box-shadow 400ms ease;
+  }
+  .jobby-dock-inner {
+    position: relative;
+    border-radius: 24px;
+    overflow: hidden;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)),
+      rgba(20, 20, 28, 0.55);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    /* Inner gradient border ring. */
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  }
+  /* Specular highlight stroke across the top — like a real glass dock. */
+  .jobby-dock-inner::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: 24px;
+    padding: 1px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 35%);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.6;
+  }
+
+  @keyframes jobby-dock-pulse-speak {
+    0%,
+    100% {
+      box-shadow:
+        0 30px 60px -20px rgba(0, 0, 0, 0.6),
+        0 2px 4px rgba(0, 0, 0, 0.25),
+        0 0 0 1px rgba(251, 191, 36, 0.35),
+        0 0 24px 2px rgba(251, 191, 36, 0.15);
+    }
+    50% {
+      box-shadow:
+        0 30px 60px -20px rgba(0, 0, 0, 0.6),
+        0 2px 4px rgba(0, 0, 0, 0.25),
+        0 0 0 1px rgba(251, 191, 36, 0.55),
+        0 0 38px 6px rgba(251, 191, 36, 0.3);
+    }
+  }
+  @keyframes jobby-dock-pulse-think {
+    0%,
+    100% {
+      box-shadow:
+        0 30px 60px -20px rgba(0, 0, 0, 0.6),
+        0 2px 4px rgba(0, 0, 0, 0.25),
+        0 0 0 1px rgba(129, 140, 248, 0.35),
+        0 0 24px 2px rgba(129, 140, 248, 0.2);
+    }
+    50% {
+      box-shadow:
+        0 30px 60px -20px rgba(0, 0, 0, 0.6),
+        0 2px 4px rgba(0, 0, 0, 0.25),
+        0 0 0 1px rgba(129, 140, 248, 0.6),
+        0 0 38px 8px rgba(129, 140, 248, 0.35);
+    }
+  }
+  .jobby-dock.is-speaking {
+    animation: jobby-dock-pulse-speak 1.8s ease-in-out infinite;
+  }
+  .jobby-dock.is-thinking {
+    animation: jobby-dock-pulse-think 1.4s ease-in-out infinite;
+  }
+  .jobby-dock.is-finished {
+    box-shadow:
+      0 30px 60px -20px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(16, 185, 129, 0.45),
+      0 0 28px 4px rgba(16, 185, 129, 0.25);
+  }
+
+  /* --- Start-screen mic button -------------------------------------------- */
+  @keyframes jobby-mic-pulse {
+    0%,
+    100% {
+      box-shadow:
+        0 0 0 0 rgba(129, 140, 248, 0.55),
+        0 0 32px 6px rgba(129, 140, 248, 0.25),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    }
+    50% {
+      box-shadow:
+        0 0 0 18px rgba(129, 140, 248, 0),
+        0 0 56px 14px rgba(129, 140, 248, 0.45),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+    }
+  }
+  @keyframes jobby-mic-ring {
+    0% {
+      transform: scale(0.85);
+      opacity: 0.55;
+    }
+    100% {
+      transform: scale(1.8);
+      opacity: 0;
+    }
+  }
+  .jobby-mic {
+    position: relative;
+    width: 7rem;
+    height: 7rem;
+    border-radius: 9999px;
+    background:
+      radial-gradient(60% 60% at 50% 35%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 70%),
+      rgba(255, 255, 255, 0.04);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    color: rgba(255, 255, 255, 0.92);
+    cursor: pointer;
+    transition:
+      transform 220ms ease,
+      background 220ms ease;
+    animation: jobby-mic-pulse 2.4s ease-in-out infinite;
+  }
+  .jobby-mic:hover {
+    transform: scale(1.04);
+    background:
+      radial-gradient(60% 60% at 50% 35%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 70%),
+      rgba(255, 255, 255, 0.07);
+  }
+  .jobby-mic:active {
+    transform: scale(0.98);
+  }
+  .jobby-mic:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px rgba(129, 140, 248, 0.9),
+      0 0 56px 14px rgba(129, 140, 248, 0.45);
+  }
+  .jobby-composer-mic {
+    background: rgba(255, 255, 255, 0.04);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition:
+      background 220ms ease,
+      box-shadow 220ms ease,
+      color 220ms ease;
+  }
+  .jobby-composer-mic:hover {
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+  }
+  .jobby-composer-mic--on {
+    background: rgba(129, 140, 248, 0.14);
+    box-shadow:
+      inset 0 0 0 1px rgba(129, 140, 248, 0.45),
+      0 0 18px 2px rgba(129, 140, 248, 0.22);
+  }
+  .jobby-composer-mic--on:hover {
+    background: rgba(129, 140, 248, 0.2);
+    box-shadow:
+      inset 0 0 0 1px rgba(129, 140, 248, 0.6),
+      0 0 22px 4px rgba(129, 140, 248, 0.3);
+  }
+
+  .jobby-presentation {
+    width: min(760px, calc(100vw - 2.5rem));
+    padding: 1.4rem 1.5rem;
+    border-radius: 2rem;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05)),
+      rgba(7, 18, 33, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 28px 70px -28px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    text-align: center;
+  }
+  .jobby-presentation__eyebrow {
+    margin: 0 0 0.75rem;
+    color: rgba(255, 255, 255, 0.56);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+  }
+  .jobby-presentation__title {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.96);
+    font-size: clamp(2.2rem, 4vw, 4.8rem);
+    line-height: 0.96;
+    font-weight: 760;
+    text-wrap: balance;
+  }
+  .jobby-presentation__caption {
+    margin: 1rem auto 0;
+    max-width: 44rem;
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 0.98rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .jobby-floating-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)),
+      rgba(6, 14, 27, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 24px 50px -26px rgba(0, 0, 0, 0.7);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+  }
+  .jobby-floating-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.82);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition:
+      transform 180ms ease,
+      background 180ms ease,
+      box-shadow 180ms ease,
+      color 180ms ease;
+  }
+  .jobby-floating-button:hover {
+    transform: translateY(-1px);
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+      0 10px 24px rgba(0, 0, 0, 0.2);
+  }
+  .jobby-floating-button--live {
+    background: rgba(110, 231, 183, 0.14);
+    color: rgba(236, 253, 245, 0.96);
+    box-shadow:
+      inset 0 0 0 1px rgba(110, 231, 183, 0.4),
+      0 0 26px rgba(110, 231, 183, 0.22);
+  }
+  .jobby-floating-button--danger:hover {
+    color: rgb(253 164 175);
+    background: rgba(251, 113, 133, 0.14);
+    box-shadow:
+      inset 0 0 0 1px rgba(251, 113, 133, 0.4),
+      0 0 24px rgba(251, 113, 133, 0.18);
+  }
+
+  /* Outward emanating ring — the "tap me" affordance. */
+  .jobby-mic::before,
+  .jobby-mic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 1px solid rgba(129, 140, 248, 0.45);
+    pointer-events: none;
+    animation: jobby-mic-ring 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  .jobby-mic::after {
+    animation-delay: 1.2s;
+  }
+
+  @media (max-width: 768px) {
+    .jobby-presentation {
+      width: min(92vw, 34rem);
+      padding: 1.2rem 1.1rem;
+      border-radius: 1.6rem;
+    }
+    .jobby-presentation__caption {
+      font-size: 0.9rem;
+    }
+    .jobby-floating-controls {
+      gap: 0.6rem;
+      padding: 0.55rem 0.7rem;
+    }
+  }
+}
+
+@layer components {
+  /* --- Google-Docs-style live document -------------------------------------
+     The whole stage is a document an interviewer is filling in while the
+     conversation happens: chrome on top, a white page below, values typed
+     in character by character as each answer is understood. */
+  .jobby-gdoc-app {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: #f9fbfd;
+    color: #202124;
+    font-family: Arial, Helvetica, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .jobby-gdoc-chrome {
+    flex: none;
+    background: #fff;
+    border-bottom: 1px solid #e0e0e0;
+    padding: 8px 16px 0;
+  }
+  .jobby-gdoc-chrome-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .jobby-gdoc-doclogo {
+    margin-top: 2px;
+    flex: none;
+  }
+  .jobby-gdoc-titleblock {
+    min-width: 0;
+    flex: 1;
+  }
+  .jobby-gdoc-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 18px;
+    line-height: 24px;
+    color: #202124;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .jobby-gdoc-saved {
+    font-size: 12px;
+    color: #5f6368;
+    background: #f1f3f4;
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
+  .jobby-gdoc-menus {
+    display: flex;
+    gap: 14px;
+    margin-top: 2px;
+    font-size: 13px;
+    color: #444746;
+  }
+  .jobby-gdoc-presence {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+  .jobby-gdoc-presence-label {
+    font-size: 12px;
+    color: #5f6368;
+    white-space: nowrap;
+  }
+  .jobby-gdoc-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: #1a73e8;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 2px #fff;
+    transition: box-shadow 200ms ease;
+  }
+  .jobby-gdoc-avatar.is-live {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 4px rgba(26, 115, 232, 0.45);
+  }
+
+  .jobby-gdoc-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 8px 0;
+    padding: 4px 10px;
+    background: #edf2fa;
+    border-radius: 999px;
+    font-size: 13px;
+    color: #444746;
+    overflow: hidden;
+  }
+  .jobby-gdoc-tool {
+    padding: 4px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .jobby-gdoc-tool.is-wide {
+    min-width: 88px;
+  }
+  .jobby-gdoc-tool-divider {
+    width: 1px;
+    height: 18px;
+    background: #c4c7c5;
+    margin: 0 4px;
+  }
+  .jobby-gdoc-bold {
+    font-weight: 700;
+  }
+  .jobby-gdoc-italic {
+    font-style: italic;
+  }
+  .jobby-gdoc-underline {
+    text-decoration: underline;
+  }
+
+  .jobby-gdoc-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px 16px 180px;
+    scrollbar-width: thin;
+  }
+
+  .jobby-gdoc-page {
+    width: min(816px, 100%);
+    min-height: 1056px;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid #e0e0e0;
+    box-shadow:
+      0 1px 3px rgba(60, 64, 67, 0.15),
+      0 4px 8px rgba(60, 64, 67, 0.1);
+    padding: 96px 84px;
+    font-size: 16px;
+    line-height: 1.75;
+  }
+
+  .jobby-gdoc-h1 {
+    font-size: 26px;
+    font-weight: 400;
+    color: #202124;
+    margin: 0 0 6px;
+  }
+  .jobby-gdoc-meta {
+    font-size: 13px;
+    color: #5f6368;
+    margin: 0 0 30px;
+  }
+  .jobby-gdoc-section {
+    margin-bottom: 26px;
+  }
+  .jobby-gdoc-h2 {
+    font-size: 17px;
+    font-weight: 700;
+    color: #202124;
+    margin: 0 0 6px;
+  }
+
+  .jobby-gdoc-line,
+  .jobby-gdoc-para {
+    margin: 0 0 6px;
+    min-height: 28px;
+    border-radius: 3px;
+    transition: background-color 300ms ease;
+  }
+  .jobby-gdoc-line.is-focused {
+    background: rgba(26, 115, 232, 0.07);
+    box-shadow:
+      -8px 0 0 rgba(26, 115, 232, 0.07),
+      8px 0 0 rgba(26, 115, 232, 0.07);
+  }
+  .jobby-gdoc-label {
+    font-weight: 700;
+    color: #202124;
+  }
+  .jobby-gdoc-value {
+    color: #202124;
+  }
+  /* Read back but not yet confirmed — shown the way a person leaves a note
+     they intend to check. */
+  .jobby-gdoc-value.is-unconfirmed {
+    background: #fef7e0;
+    box-shadow: 0 0 0 2px #fef7e0;
+    border-radius: 2px;
+  }
+  .jobby-gdoc-draft {
+    color: #80868b;
+    font-style: italic;
+  }
+  .jobby-gdoc-placeholder {
+    color: #bdc1c6;
+  }
+  .jobby-gdoc-skipped {
+    color: #bdc1c6;
+  }
+  .jobby-gdoc-chip {
+    margin-left: 10px;
+    font-size: 11px;
+    color: #b06000;
+    background: #fef7e0;
+    border-radius: 999px;
+    padding: 1px 8px;
+    vertical-align: middle;
+  }
+  .jobby-gdoc-closing {
+    margin-top: 32px;
+    color: #188038;
+    font-size: 14px;
+  }
+
+  /* Blinking insertion caret, parked at the end of whatever was last typed. */
+  @keyframes jobby-gdoc-blink {
+    0%,
+    49% {
+      opacity: 1;
+    }
+    50%,
+    100% {
+      opacity: 0;
+    }
+  }
+  .jobby-gdoc-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 1px;
+    vertical-align: text-bottom;
+    background: #1a73e8;
+    animation: jobby-gdoc-blink 1.05s step-end infinite;
+  }
+}
+
+@layer components {
+  /* Spoken-question caption, floating over the document. */
+  .jobby-gdoc-saidline {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(760px, 92vw);
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(32, 33, 36, 0.92);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.4;
+    box-shadow: 0 8px 24px rgba(60, 64, 67, 0.28);
+    backdrop-filter: blur(6px);
+  }
+  .jobby-gdoc-saidline-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #9aa0a6;
+    flex: none;
+  }
+  .jobby-gdoc-saidline-dot.is-live {
+    background: #34a853;
+    box-shadow: 0 0 0 4px rgba(52, 168, 83, 0.25);
+  }
+  .jobby-gdoc-saidline-state {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #9aa0a6;
+    flex: none;
+  }
+}
